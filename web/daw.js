@@ -179,9 +179,6 @@
     osc.connect(gain);
     gain.connect(ctx.destination);
 
-    osc.connect(gain);
-    gain.connect(ctx.destination);  // 直接连 destination，与诊断页一致
-
     osc.start(t);
     osc.stop(t + dur + 0.01);
 
@@ -236,8 +233,8 @@
     S.notes.forEach(function (n) {
       if (n.startBeat < beatNum && n.startBeat >= prevBeat && !n._played) {
         var noteDur = Math.max(0.05, n.length * 60 / S.bpm);
-        var noteStartTime = ctx.currentTime - (beatNum - n.startBeat) * 60 / S.bpm;
-        playNoteRaw(n.pitch, noteDur, Math.max(ctx.currentTime, noteStartTime));
+        // 音符开始时间已过去，立即播放；用 ctx.currentTime 保证一定响
+        playNoteRaw(n.pitch, noteDur, ctx.currentTime);
         n._played = true;
       }
     });

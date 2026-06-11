@@ -31,7 +31,7 @@ function cacheEls() {
   els.analysisEmpty = document.getElementById("analysisEmpty");
   els.analysisContent = document.getElementById("analysisContent");
   els.analysisTitle = document.getElementById("analysisTitle");
-  els.analysisCover = document.getElementById("analysisCover");
+  els.analysisCoverContainer = document.getElementById("analysisCoverContainer");
   els.analysisAudio = document.getElementById("analysisAudio");
   els.analysisMeta = document.getElementById("analysisMeta");
   els.analysisSummary = document.getElementById("analysisSummary");
@@ -43,7 +43,6 @@ function cacheEls() {
   els.loadToDawBtn = document.getElementById("loadToDawBtn");
   els.analyzeChordsBtn = document.getElementById("analyzeChordsBtn");
   els.toggleSidebarBtn = document.getElementById("toggleSidebarBtn");
-  els.globalPlayer = document.getElementById("globalPlayer");
 
   // DAW popup
   els.openDawBtn = document.getElementById("openDawBtn");
@@ -146,6 +145,15 @@ function bindVideoEmbed() {
   if (els.closeEmbedBtn) {
     els.closeEmbedBtn.addEventListener("click", closeVideoEmbed);
   }
+}
+
+// ─── 音频代理工具 ───
+function _proxyAudioUrl(rawUrl) {
+  if (!rawUrl) return rawUrl;
+  // 本地音频（已是我们的接口）直接返回
+  if (rawUrl.startsWith("/") || rawUrl.startsWith(API_BASE)) return rawUrl;
+  // 远程 URL（Suno CDN 等）走播放代理，解决跨域加载问题
+  return API_BASE + "/api/suno/stream?url=" + encodeURIComponent(rawUrl);
 }
 
 // ─── Suno 音乐生成浮窗 ───
@@ -322,7 +330,7 @@ async function pollSunoTask(taskId, apiKey, attempts, genStartTime, modeLabel) {
   var sec = elapsed % 60;
   var elapsedStr = min > 0 ? min + "分" + (sec < 10 ? "0" : "") + sec + "秒" : elapsed + "秒";
 
-  if (attempts > 60) {
+  if (attempts > 200) {
     // 超时，重置按钮
     if (els.sunoGenerateBtn) {
       els.sunoGenerateBtn.disabled = false;
@@ -351,15 +359,13 @@ async function pollSunoTask(taskId, apiKey, attempts, genStartTime, modeLabel) {
         // 使用后端真实的 progress 值
         progressPct = progress;
       } else {
-        // 回退：按轮询次数估算
-        if (attempts < 10) {
-          progressPct = 5 + attempts * 2;       // 5% → 25%
-        } else if (attempts < 30) {
-          progressPct = 25 + (attempts - 10) * 1.5; // 25% → 55%
-        } else if (attempts < 50) {
-          progressPct = 55 + (attempts - 30) * 1.25; // 55% → 80%
+        // 回退：按轮询次数估算（前期快，后期慢）
+        if (attempts < 20) {
+          progressPct = 5 + attempts * 3;        // 5% → 65%（前 50 秒）
+        } else if (attempts < 60) {
+          progressPct = 65 + (attempts - 20) * 0.875; // 65% → 100%（之后 100 秒）
         } else {
-          progressPct = 80 + (attempts - 50) * 1;    // 80% → 95%
+          progressPct = 95 + (attempts - 60) * 0.1;    // 95% → 99%（超过 2.5 分钟）
         }
       }
       els.sunoProgressFill.style.width = Math.min(progressPct, 99) + "%";
@@ -415,13 +421,14 @@ async function pollSunoTask(taskId, apiKey, attempts, genStartTime, modeLabel) {
 
 function showSunoResult(resp) {
   const data = resp.data || resp;
-  const audioUrl = data.audio_url || data.audioUrl || (data.clip && data.clip.audio_url);
+  const audioUrl = data.audio_url || data.mp3_url || data.audioUrl || (data.clip && data.clip.audio_url);
   const title = data.title || (data.clip && data.clip.title) || "AI 生成音乐";
   const coverUrl = data.cover_url || data.coverUrl || (data.clip && data.clip.cover_url);
 
   // 解析模式信息
   var modeInfo = "";
   var modeName = resp._mode || data._mode || "";
+  var customId = data.custom_id || data.customId || "";
   if (modeName === "cover") {
     modeInfo = "翻唱模式 · 基于 " + (resp._total_bars || "?") + " 小节 DAW 音符重新演绎";
   } else if (modeName === "extend") {
@@ -433,7 +440,8 @@ function showSunoResult(resp) {
   // 弹窗内显示结果
   if (els.sunoResult) els.sunoResult.classList.remove("hidden");
   if (audioUrl && els.sunoAudio) {
-    els.sunoAudio.src = audioUrl;
+    // 使用代理播放（解决跨域加载问题）；本地音频直接播放
+    els.sunoAudio.src = _proxyAudioUrl(audioUrl);
     els.sunoAudio.classList.remove("hidden");
     // 自动播放
     els.sunoAudio.play().catch(function (e) {
@@ -441,19 +449,19 @@ function showSunoResult(resp) {
     });
   }
   if (audioUrl && els.sunoDownload) {
-    els.sunoDownload.href = audioUrl;
-    els.sunoDownload.download = "suno_generated.mp3";
+    els.sunoDownload.href = API_BASE + "/api/suno/download?url=" + encodeURIComponent(audioUrl) + "&title=" + encodeURIComponent(title || "suno_generated");
+    els.sunoDownload.download = (title || "suno_generated") + ".mp3";
     els.sunoDownload.classList.remove("hidden");
   }
 
   // Add to persistent panel
-  addSunoResultToPanel(audioUrl, title, modeInfo);
-  setStatus("音乐生成完成！已添加到右侧作品存放处");
+  addSunoResultToPanel(audioUrl, title, modeInfo, customId);
+  setStatus("音乐生成完成！已添加到「创作寄存小站」");
 
   // 不自动关闭弹窗，让用户先听
 }
 
-function addSunoResultToPanel(audioUrl, title, modeInfo) {
+function addSunoResultToPanel(audioUrl, title, modeInfo, customId) {
   if (!els.sunoResultsPanel || !els.sunoResultsList) return;
 
   // Show panel
@@ -466,6 +474,7 @@ function addSunoResultToPanel(audioUrl, title, modeInfo) {
   // Create result item
   var item = document.createElement("div");
   item.className = "suno-result-item";
+  item.dataset.customId = customId || "";
 
   var now = new Date();
   var timeStr = now.getHours().toString().padStart(2, "0") + ":" + now.getMinutes().toString().padStart(2, "0");
@@ -479,21 +488,35 @@ function addSunoResultToPanel(audioUrl, title, modeInfo) {
     '<div class="result-title">' + escapeHtml(title || "AI 生成音乐") + '</div>' +
     modeBadge +
     '<div class="result-meta">生成时间: ' + timeStr + '</div>' +
-    '<audio controls src="' + (audioUrl || "") + '"></audio>' +
+    '<audio controls src="' + _proxyAudioUrl(audioUrl || "") + '"></audio>' +
     '<div class="result-actions">' +
     '<button class="btn small" onclick="window.loadSunoToDaw(\'' + (audioUrl || "") + '\')">加载到 DAW 分析</button>' +
-    '<a class="btn small secondary" href="' + (audioUrl || "") + '" download="suno_generated.mp3">下载</a>' +
+    '<a class="btn small secondary" href="' + API_BASE + '/api/suno/download?url=' + encodeURIComponent(audioUrl || "") + '&title=' + encodeURIComponent(title || "suno_generated") + '" download="' + (title || "suno_generated") + '.mp3">下载</a>' +
+    (customId ? '<button class="btn small danger" onclick="window.deleteSunoHistory(\'' + customId + '\')">删除</button>' : '') +
     '</div>';
 
   // Add at top of list
   els.sunoResultsList.insertBefore(item, els.sunoResultsList.firstChild);
 
-  // Limit to 10 items
-  while (els.sunoResultsList.children.length > 10) {
+  // Limit to 50 items in DOM (history file keeps up to 200)
+  while (els.sunoResultsList.children.length > 50) {
     els.sunoResultsList.lastChild.remove();
   }
 
-  // 不自动关闭弹窗，用户听完后手动关闭 → 作品已在右侧作品存放处
+  // Save to history API
+  if (customId) {
+    fetch(API_BASE + "/api/suno/history", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        custom_id: customId,
+        title: title || "AI 生成音乐",
+        audio_url: audioUrl || "",
+        mode_info: modeInfo || "",
+        created_at: new Date().toISOString()
+      })
+    }).catch(function(e) { console.error("保存历史失败:", e); });
+  }
 }
 
 window.loadSunoToDaw = function (audioUrl) {
@@ -509,45 +532,141 @@ window.loadSunoToDaw = function (audioUrl) {
   }, 300);
 };
 
-// ─── 全局播放器 ───
+// ─── 创作寄存小站 历史管理 ───
+
+window.loadSunoHistory = function () {
+  fetch(API_BASE + "/api/suno/history")
+    .then(function (r) { return r.json(); })
+    .then(function (data) {
+      if (!els.sunoResultsList) return;
+      var history = data.history || [];
+      if (history.length === 0) {
+        els.sunoResultsList.innerHTML = '<p class="hint">暂无生成记录，生成音乐后将自动保存在此</p>';
+        return;
+      }
+      els.sunoResultsList.innerHTML = "";
+      history.forEach(function (item) {
+        var div = document.createElement("div");
+        div.className = "suno-result-item";
+        div.dataset.customId = item.custom_id || "";
+
+        var createdAt = item.created_at || "";
+        var dateStr = "";
+        try {
+          var d = new Date(createdAt);
+          dateStr = d.toLocaleDateString("zh-CN") + " " + d.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+        } catch (e) { /* ignore */ }
+
+        var modeBadge = item.mode_info ? '<span class="result-mode-badge">' + escapeHtml(item.mode_info) + '</span>' : '';
+        var audioUrl = item.audio_url || "";
+
+        div.innerHTML =
+          '<div class="result-title">' + escapeHtml(item.title || "AI 生成音乐") + '</div>' +
+          modeBadge +
+          '<div class="result-meta">生成时间: ' + escapeHtml(dateStr) + '</div>' +
+          (audioUrl ? '<audio controls src="' + _proxyAudioUrl(audioUrl) + '"></audio>' : '') +
+          '<div class="result-actions">' +
+          (audioUrl ? '<button class="btn small" onclick="window.loadSunoToDaw(\'' + audioUrl + '\')">加载到 DAW</button>' : '') +
+          (audioUrl ? '<a class="btn small secondary" href="' + API_BASE + '/api/suno/download?url=' + encodeURIComponent(audioUrl) + '&title=' + encodeURIComponent(item.title || "suno_generated") + '" download="' + (item.title || "suno_generated") + '.mp3">下载</a>' : '') +
+          (item.custom_id ? '<button class="btn small danger" onclick="window.deleteSunoHistory(\'' + item.custom_id + '\')">删除</button>' : '') +
+          '</div>';
+
+        els.sunoResultsList.appendChild(div);
+      });
+    })
+    .catch(function (e) {
+      console.error("加载历史失败:", e);
+      if (els.sunoResultsList) els.sunoResultsList.innerHTML = '<p class="hint">加载失败，请刷新重试</p>';
+    });
+};
+
+window.deleteSunoHistory = function (customId) {
+  if (!confirm("确定要删除这条记录吗？")) return;
+  fetch(API_BASE + "/api/suno/history/" + encodeURIComponent(customId), {
+    method: "DELETE"
+  })
+    .then(function (r) { return r.json(); })
+    .then(function (data) {
+      if (data.success) {
+        window.loadSunoHistory(); // 重新加载
+        setStatus("已删除");
+      } else {
+        alert("删除失败");
+      }
+    })
+    .catch(function (e) {
+      console.error("删除失败:", e);
+      alert("删除失败");
+    });
+};
+
+// ──── 全局播放器 ────
+let _globalAudio = null;
+let _currentPlayingBvid = null;  // 当前正在播放的 bvid
+
 function playTrack(bvid) {
-  setStatus("正在获取音频地址...");
+  // 停止当前播放
+  stopCurrentPlayback();
+
   const track = state.tracks.find(function (t) { return t.bvid === bvid; });
+  const title = track ? track.title : bvid;
+
+  setStatus("正在获取音频地址...");
 
   fetchJson(API_BASE + "/api/bilibili/audio/" + bvid)
     .then(function (data) {
-      const playMethod = data.play_method || "new_tab";
-      const player = els.globalPlayer;
+      if (data.audio_url) {
+        // 用 Audio API 播放
+        _globalAudio = new Audio(data.audio_url);
+        _globalAudio.volume = 0.8;
+        _currentPlayingBvid = bvid;
 
-      if (playMethod === "direct" && data.audio_url) {
-        if (player) {
-          player.src = data.audio_url;
-          player.load();
-          const p = player.play();
-          if (p && typeof p.then === "function") {
-            p.catch(function (e) {
-              setStatus("播放失败，请点击重试", true);
-            });
-          }
-        }
-        setStatus("正在播放：" + (track ? track.title : bvid));
-      } else if (playMethod === "iframe" && data.embed_url) {
-        playVideoEmbed(bvid, track ? track.title : "");
-        setStatus("视频嵌入播放：" + (track ? track.title : bvid));
+        _globalAudio.play().catch(function (e) {
+          setStatus("播放失败: " + e.message, true);
+          _currentPlayingBvid = null;
+        });
+
+        // 播放结束时清除状态
+        _globalAudio.onended = function () {
+          _currentPlayingBvid = null;
+          rerenderAffectedCards(null);
+          if (els.nowPlayingTitle) els.nowPlayingTitle.textContent = "";
+        };
+
+        setStatus("正在播放: " + title);
+      } else if (data.embed_url) {
+        // 如果没有直接音频URL，嵌入视频
+        playVideoEmbed(bvid, title);
+        _currentPlayingBvid = bvid;
+        setStatus("已切换到视频播放: " + title);
       } else {
-        setStatus("无法直接播放，正在打开页面...");
-        window.open("https://www.bilibili.com/video/" + bvid, "_blank");
+        setStatus("无法获取播放地址", true);
+        _currentPlayingBvid = null;
       }
 
-      // 高亮当前播放的卡片
-      Array.from(document.querySelectorAll(".track-card")).forEach(function (card) {
-        card.classList.toggle("playing", card.dataset.bvid === bvid);
-      });
+      // 更新顶部正在播放标题
+      if (els.nowPlayingTitle) {
+        els.nowPlayingTitle.textContent = "▶ " + title;
+      }
+
+      // 重新渲染受影响的卡片
+      rerenderAffectedCards(bvid);
     })
     .catch(function (err) {
-      setStatus("API 获取失败，尝试直接嵌入播放器...");
-      playVideoEmbed(bvid, track ? track.title : "");
+      setStatus("获取播放地址失败: " + err.message, true);
+      _currentPlayingBvid = null;
     });
+}
+
+function stopCurrentPlayback() {
+  if (_globalAudio) {
+    _globalAudio.pause();
+    _globalAudio = null;
+  }
+  _currentPlayingBvid = null;
+  if (els.nowPlayingTitle) els.nowPlayingTitle.textContent = "";
+  // 重新渲染之前播放的卡片（隐藏停止按钮）
+  rerenderAffectedCards(null);
 }
 
 // ─── 分析和弦（真实音频） ───
@@ -769,8 +888,21 @@ function renderTracks() {
 
 function trackToHtml(track) {
   const active = track.bvid === state.selectedBvid ? "active" : "";
-  const playing = track.bvid === state.selectedBvid ? "playing" : "";
+  const isPlaying = track.bvid === _currentPlayingBvid;
+  const isPaused = isPlaying && _globalAudio && _globalAudio.paused;
+  const playing = isPlaying ? "playing" : "";
   const analyzing = track.bvid === state.analyzingBvid ? "analyzing" : "";
+  
+  let playBtnText = "▶ 播放";
+  let playBtnClass = "track-play-btn";
+  if (isPlaying && !isPaused) {
+    playBtnText = "⏸ 暂停";
+    playBtnClass = "track-play-btn playing";
+  } else if (isPlaying && isPaused) {
+    playBtnText = "▶ 继续";
+    playBtnClass = "track-play-btn paused";
+  }
+  
   return (
     '<article class="track-card ' + active + " " + playing + " " + analyzing + '" data-bvid="' + track.bvid + '">' +
     '<img class="track-cover" src="' + (track.cover || "") + '" alt="" onerror="this.style.display=\'none\'">' +
@@ -780,7 +912,8 @@ function trackToHtml(track) {
     '<div class="track-desc">' + escapeHtml(track.description || track.keyword || "") + "</div>" +
     "</div>" +
     '<div class="track-actions">' +
-    '<button class="track-play-btn" data-bvid="' + track.bvid + '">▶ 播放</button>' +
+    '<button class="' + playBtnClass + '" data-bvid="' + track.bvid + '" data-action="play">' + playBtnText + "</button>" +
+    (isPlaying ? '<button class="track-stop-btn" data-bvid="' + track.bvid + '" data-action="stop">⏹ 停止</button>' : "") +
     '<button class="track-analyze-btn" data-bvid="' + track.bvid + '">' + (analyzing ? "分析中..." : "分析") + "</button>" +
     "</div>" +
     "</article>"
@@ -801,12 +934,16 @@ function renderAnalysis(payload) {
   if (els.analysisContent) els.analysisContent.classList.remove("hidden");
   if (els.analysisTitle) els.analysisTitle.textContent = track.title || "分析";
 
-  if (els.analysisCover) {
-    if (track.cover) {
-      els.analysisCover.src = track.cover;
-      els.analysisCover.classList.remove("hidden");
+  if (els.analysisCoverContainer) {
+    if (track.bvid) {
+      els.analysisCoverContainer.innerHTML =
+        '<iframe src="https://player.bilibili.com/player.html?bvid=' + track.bvid +
+        '&page=1&high_quality=1&autoplay=0" ' +
+        'allowfullscreen class="analysis-video-iframe"></iframe>';
+      els.analysisCoverContainer.classList.remove("hidden");
     } else {
-      els.analysisCover.classList.add("hidden");
+      els.analysisCoverContainer.innerHTML = "";
+      els.analysisCoverContainer.classList.add("hidden");
     }
   }
 
@@ -1013,20 +1150,74 @@ function bindTrackEvents() {
 
   els.trackList.addEventListener("click", function (event) {
     const playBtn = event.target.closest(".track-play-btn");
+    const stopBtn = event.target.closest(".track-stop-btn");
     const analyzeBtn = event.target.closest(".track-analyze-btn");
     const card = event.target.closest(".track-card[data-bvid]");
 
-    if (playBtn) {
-      playTrack(playBtn.dataset.bvid);
+    if (stopBtn) {
+      // 停止播放
+      stopCurrentPlayback();
+      // 重新渲染当前卡片以隐藏停止按钮
+      rerenderTrackCard(stopBtn.dataset.bvid);
       return;
     }
+
+    if (playBtn) {
+      const bvid = playBtn.dataset.bvid;
+      const isPlaying = bvid === _currentPlayingBvid;
+      const isPaused = isPlaying && _globalAudio && _globalAudio.paused;
+
+      if (isPlaying && !isPaused) {
+        // 正在播放 → 暂停
+        _globalAudio.pause();
+        setStatus("已暂停");
+      } else if (isPlaying && isPaused) {
+        // 已暂停 → 继续播放
+        _globalAudio.play().catch(function (e) {
+          setStatus("继续播放失败: " + e.message, true);
+        });
+        setStatus("继续播放");
+      } else {
+        // 未播放 → 开始播放
+        playTrack(bvid);
+      }
+      // 重新渲染受影响的卡片
+      rerenderAffectedCards(bvid);
+      return;
+    }
+
     if (analyzeBtn) {
       analyzeTrack(analyzeBtn.dataset.bvid);
       return;
     }
+
     if (card && !event.target.closest("button")) {
       analyzeTrack(card.dataset.bvid);
     }
+  });
+}
+
+// 重新渲染单个音轨卡片（用于更新按钮状态）
+function rerenderTrackCard(bvid) {
+  const track = state.tracks.find(function (t) { return t.bvid === bvid; });
+  if (!track) return;
+  const card = els.trackList.querySelector('.track-card[data-bvid="' + bvid + '"]');
+  if (!card) return;
+  const newHtml = trackToHtml(track);
+  const temp = document.createElement("div");
+  temp.innerHTML = newHtml;
+  card.outerHTML = newHtml;
+}
+
+// 重新渲染受播放状态影响的所有卡片
+function rerenderAffectedCards(activeBvid) {
+  // 重新渲染当前播放的卡片和之前播放的卡片
+  var affected = [activeBvid];
+  if (_currentPlayingBvid && _currentPlayingBvid !== activeBvid) {
+    affected.push(_currentPlayingBvid);
+  }
+  affected.forEach(function (bvid) {
+    if (bvid) rerenderTrackCard(bvid);
   });
 }
 
@@ -1112,6 +1303,14 @@ function bindEvents() {
   bindDawPopup();
   bindVideoEmbed();
   bindSunoModal();
+
+  // 创作寄存小站 刷新按钮
+  var refreshHistoryBtn = document.getElementById("refreshHistoryBtn");
+  if (refreshHistoryBtn) {
+    refreshHistoryBtn.addEventListener("click", function () {
+      if (window.loadSunoHistory) window.loadSunoHistory();
+    });
+  }
 }
 
 function bindSidebarToggle() {
@@ -1132,6 +1331,9 @@ function init() {
 
   bindEvents();
   loadExploreResults(false).catch(function (err) { setStatus(err.message, true); });
+
+  // 加载创作寄存小站历史
+  if (window.loadSunoHistory) window.loadSunoHistory();
 }
 
 document.addEventListener("DOMContentLoaded", function () {

@@ -57,12 +57,13 @@ body {
   font-weight: 500;
 }
 
-.header-audio {
-  height: 28px;
-  max-width: 260px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+.now-playing-title {
+  font-size: 13px;
+  color: #a5b4fc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 320px;
 }
 
 .daw-open-btn {
@@ -312,10 +313,10 @@ body {
 /* ─── 主内容布局 ─── */
 .main-layout {
   display: grid;
-  grid-template-columns: 240px 1fr 340px;
+  grid-template-columns: 240px 380px 1fr;
   gap: 16px;
   padding: 16px;
-  max-width: 1600px;
+  max-width: 1800px;
   margin: 0 auto;
 }
 
@@ -330,6 +331,9 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .sidebar.collapsed {
@@ -538,6 +542,33 @@ input[type="password"]:focus {
   filter: brightness(1.2);
 }
 
+.track-play-btn.playing {
+  border-color: rgba(74, 222, 128, 0.5);
+  background: rgba(74, 222, 128, 0.15);
+  color: #4ade80;
+}
+
+.track-play-btn.paused {
+  border-color: rgba(251, 191, 36, 0.5);
+  background: rgba(251, 191, 36, 0.15);
+  color: #fbb024;
+}
+
+.track-stop-btn {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(248, 113, 113, 0.5);
+  background: rgba(248, 113, 113, 0.15);
+  color: #f87171;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.track-stop-btn:hover {
+  filter: brightness(1.2);
+}
+
 /* ─── 分析面板 ─── */
 .analysis-panel {
   background: rgba(255, 255, 255, 0.03);
@@ -549,16 +580,16 @@ input[type="password"]:focus {
   flex-shrink: 0;
 }
 
-/* AI 创作结果面板 */
+/* AI 创作结果面板（在左侧栏内） */
 .suno-results-panel {
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid rgba(99, 102, 241, 0.2);
   border-radius: 12px;
   padding: 14px;
-  flex: 1;
-  min-height: 150px;
-  max-height: calc(100vh - 600px);
+  min-height: 100px;
+  max-height: 400px;
   overflow-y: auto;
+  flex-shrink: 0;
 }
 
 .suno-results-panel.hidden {
@@ -678,6 +709,22 @@ input[type="password"]:focus {
   width: 100%;
   border-radius: 10px;
   margin-bottom: 10px;
+}
+
+.analysis-cover-container {
+  width: 100%;
+  border-radius: 10px;
+  margin-bottom: 10px;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  background: #0f1117;
+}
+
+.analysis-video-iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 10px;
 }
 
 .analysis-audio {
@@ -1131,10 +1178,11 @@ input[type="password"]:focus {
 
   .header-center {
     width: 100%;
+    overflow: hidden;
   }
 
-  .header-audio {
+  .now-playing-title {
     max-width: 100%;
-    width: 100%;
+    font-size: 12px;
   }
 }

@@ -15,15 +15,15 @@ import requests
 SUNO_BASE_URL = os.getenv("SUNO_BASE_URL", "https://open.suno.cn")
 
 # 模型版本映射（前端显示名 → API mv 参数）
-# open.suno.cn 2024+ 使用 "v4.5" / "v4" / "v3.5" 格式
+# open.suno.cn 实际接受的 mv 值：chirp-v4 / chirp-v3 / chirp-v4.5 等
 MV_MAP = {
-    "V5.5": "v4.5",
-    "V5":   "v4.5",
-    "V4":   "v4",
-    "V3.5": "v3.5",
-    "V3":   "v3",
+    "V5.5": "chirp-v4.5",
+    "V5":   "chirp-v4",
+    "V4":   "chirp-v4",
+    "V3.5": "chirp-v3.5",
+    "V3":   "chirp-v3",
 }
-DEFAULT_MV = "v4"
+DEFAULT_MV = "chirp-v4"
 
 # ── 工具函数 ──────────────────────────────────────────────────────────────────
 
@@ -106,11 +106,26 @@ class SunoService:
     def _post(self, path: str, body: dict) -> dict[str, Any]:
         """POST + 统一错误处理，返回解析后的 data 字典。"""
         url = f"{SUNO_BASE_URL}{path}"
+        # 保存请求体到 debug 文件
+        import json as _json
+        from pathlib import Path
+        debug_dir = Path(__file__).resolve().parent.parent / "data" / "debug"
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        req_debug_file = debug_dir / f"suno_request_{int(time.time())}.json"
+        with open(req_debug_file, "w", encoding="utf-8") as _f:
+            _json.dump({"url": url, "body": body}, _f, ensure_ascii=False, indent=2)
+        print(f"[DEBUG] 请求体已保存到 {req_debug_file}", flush=True)
+
         resp = self.session.post(url, headers=self.headers, json=body, timeout=60)
         payload = resp.json()
         code = payload.get("code", 0)
         if code != 200:
-            msg = payload.get("message") or payload.get("msg") or resp.text[:200]
+            # 保存错误响应到 debug 文件
+            err_file = debug_dir / f"suno_error_{int(time.time())}.json"
+            with open(err_file, "w", encoding="utf-8") as _f:
+                _json.dump(payload, _f, ensure_ascii=False, indent=2)
+            print(f"[ERROR] Suno API 错误响应已保存到 {err_file}", flush=True)
+            msg = payload.get("message") or payload.get("msg") or resp.text[:500]
             raise RuntimeError(f"Suno API 错误 {code}: {msg}")
         return payload["data"]          # ← 直接返回 data 部分
 
@@ -147,18 +162,18 @@ class SunoService:
         mv = MV_MAP.get(model, model)   # 允许传 "V4" 或 "chirp-v4"
         if style:   # 自定义歌词模式
             body = {
-                "prompt":           style,        # 歌词
-                "tags":              prompt,        # 风格描述作为 tags
-                "title":             title or prompt[:40],
-                "make_instrumental": str(instrumental).lower(),
-                "mv":                mv,
+                "lyrics":             style,        # 歌词用 lyrics 字段
+                "prompt":             prompt,       # 风格描述
+                "title":              title or prompt[:40],
+                "make_instrumental":  instrumental,  # 布尔值，不要字符串
+                "mv":                 mv,
             }
         else:       # 灵感模式
             body = {
-                "gpt_description_prompt": prompt,
-                "make_instrumental":      str(instrumental).lower(),
-                "mv":                     mv,
-                "title":                  title or prompt[:40],
+                "prompt":              prompt,
+                "make_instrumental":   instrumental,  # 布尔值，不要字符串
+                "mv":                  mv,
+                "title":               title or prompt[:40],
             }
 
         data = self._post("/api/v1/music/generate", body)
@@ -186,7 +201,16 @@ class SunoService:
             if status == "completed":
                 return data
             if status == "failed":
-                err = data.get("error") or "未知错误"
+                err = data.get("error") or data.get("message") or "未知错误"
+                # 保存失败响应到 debug 文件
+                import json as _json
+                from pathlib import Path
+                debug_dir = Path(__file__).resolve().parent.parent / "data" / "debug"
+                debug_dir.mkdir(parents=True, exist_ok=True)
+                err_file = debug_dir / f"suno_task_failed_{task_id}.json"
+                with open(err_file, "w", encoding="utf-8") as _f:
+                    _json.dump(data, _f, ensure_ascii=False, indent=2)
+                print(f"[ERROR] Suno 任务失败详情已保存到 {err_file}", flush=True)
                 raise RuntimeError(f"Suno 任务失败: {err}")
             # processing / pending → 继续等
             time.sleep(interval)
@@ -227,7 +251,7 @@ class SunoService:
         body = {
             "task":           "cover",
             "cover_clip_id":  custom_id,
-            "tags":           tags,
+            "prompt":          tags,   # open.suno.cn 翻唱用 prompt 传风格描述
             "mv":             mv,
             "title":          title,
         }
@@ -307,17 +331,63 @@ class SunoService:
     @staticmethod
     def _format_result(data: dict[str, Any], *, mode: str) -> dict[str, Any]:
         """将 Suno task data 转换为前端友好的格式。"""
+        import json as _json
+        import requests as _requests
+        from pathlib import Path
+        from urllib.parse import urlparse
+
+        # 将原始响应写入文件，方便调试
+        debug_dir = Path(__file__).resolve().parent.parent / "data" / "debug"
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        task_id = data.get("task_id", "unknown")
+        debug_file = debug_dir / f"suno_raw_{task_id}.json"
+        with open(debug_file, "w", encoding="utf-8") as _f:
+            _json.dump(data, _f, ensure_ascii=False, indent=2)
+        print(f"[DEBUG] 原始响应已保存到 {debug_file}", flush=True)
+
         result = data.get("result") or {}
         file_info = result.get("fileInfo") or {}
         clip = result.get("clip") or result   # 不同 API 版本字段名不同
 
+        # 尝试从 clips 数组提取（open.suno.cn 实际返回格式）
+        clips = result.get("clips") or []
+        if clips and isinstance(clips, list):
+            clip = clips[0]  # 取第一首
+            print(f"[DEBUG] 从 clips[0] 提取，clip.keys(): {list(clip.keys()) if isinstance(clip, dict) else type(clip)}", flush=True)
+
         mp3_url = (file_info.get("mp3Url") or
                     clip.get("audio_url") or
-                    result.get("mp3Url") or "")
+                    clip.get("mp3_url") or
+                    result.get("mp3Url") or
+                    result.get("audio_url") or "")
+        print(f"[DEBUG] 提取到 mp3_url: {mp3_url[:200] if mp3_url else '(空)'}", flush=True)
+
         cover_url = (clip.get("image_url") or
                      clip.get("cover_url") or
                      result.get("image_large_url") or "")
         custom_id = result.get("custom_id") or clip.get("id") or ""
+        print(f"[DEBUG] custom_id: {custom_id}", flush=True)
+
+        # 下载音频到本地（Suno CDN URL 需要认证，不能直接给前端）
+        local_url = ""
+        if mp3_url and custom_id:
+            audio_dir = Path(__file__).resolve().parent.parent / "data" / "audio"
+            audio_dir.mkdir(parents=True, exist_ok=True)
+            local_path = audio_dir / f"suno_{custom_id}.mp3"
+            try:
+                print(f"[DEBUG] 下载音频到本地: {local_path}", flush=True)
+                resp = _requests.get(mp3_url, timeout=120, stream=True)
+                resp.raise_for_status()
+                with open(local_path, "wb") as f:
+                    for chunk in resp.iter_content(chunk_size=8192):
+                        if chunk:
+                            f.write(chunk)
+                local_url = f"/api/audio/suno_{custom_id}.mp3"
+                print(f"[DEBUG] 音频已保存到本地: {local_url}", flush=True)
+            except Exception as e:
+                print(f"[WARN] 下载音频失败: {e}", flush=True)
+                # 如果下载失败，仍返回原始 URL（可能 CDN 还能访问）
+                local_url = mp3_url
 
         # 从 result / clip 中提取风格信息
         tags = clip.get("tags") or result.get("tags") or ""
@@ -331,8 +401,8 @@ class SunoService:
             "task_id":       data.get("task_id", ""),
             "custom_id":     custom_id,
             "title":         clip.get("title") or result.get("title") or "",
-            "mp3_url":       mp3_url,
-            "audio_url":     mp3_url,       # 别名，与 mp3_url 相同
+            "mp3_url":       local_url or mp3_url,
+            "audio_url":     local_url or mp3_url,
             "cover_url":     cover_url,
             "duration_secs": clip.get("duration") or result.get("duration") or 0,
             "genre":         parsed["genre"],

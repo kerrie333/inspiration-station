@@ -13,6 +13,8 @@ venv/
 # 数据目录（下载的音频/缓存结果，不上传）
 data/audio/*
 data/cache/*
+data/debug/*
+data/suno_history.json
 !data/audio/.gitkeep
 !data/cache/.gitkeep
 !data/sample_beats.json

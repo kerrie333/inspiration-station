@@ -14,8 +14,8 @@
       <span class="badge">DAW Mode</span>
     </div>
     <div class="header-center">
-      <!-- 全局伴奏播放器（紧凑） -->
-      <audio id="globalPlayer" class="header-audio" controls preload="auto"></audio>
+      <!-- 顶部正在播放标题（不放置播放器） -->
+      <span id="nowPlayingTitle" class="now-playing-title"></span>
     </div>
     <div class="header-right">
       <button id="testSoundBtn" class="btn small" title="测试浏览器音频输出" onclick="try{window.DAW&&window.DAW.testSound&&window.DAW.testSound();}catch(e){alert('音频测试失败:'+e.message);}">🔊 测试声音</button>
@@ -23,6 +23,9 @@
       <button id="toggleSidebarBtn" class="btn small" title="搜索/配置">⚙ 搜索面板</button>
     </div>
   </header>
+
+  <!-- 隐藏的全局音频播放器 -->
+  <audio id="globalPlayer" class="hidden-audio"></audio>
 
   <!-- 视频嵌入播放器区域（紧凑） -->
   <div id="videoEmbedArea" class="video-embed-area hidden">
@@ -137,6 +140,16 @@
         <button id="saveKeyBtn" class="btn small">保存</button>
         <p class="hint">配置后可使用 AI 分析、音乐生成等功能</p>
       </section>
+      <!-- 创作寄存小站（移到左侧） -->
+      <section class="panel" id="sunoHistoryPanel">
+        <div class="suno-results-header">
+          <h2>🎵 创作寄存小站</h2>
+          <button id="refreshHistoryBtn" class="icon-btn" title="刷新">🔄</button>
+        </div>
+        <div class="suno-results-list" id="sunoResultsList">
+          <p class="hint">加载中...</p>
+        </div>
+      </section>
     </aside>
 
     <!-- 中部：伴奏列表（灵感站） -->
@@ -149,8 +162,7 @@
       </div>
     </section>
 
-    <!-- 右侧：分析面板 + AI 创作面板 -->
-    <div class="right-column">
+      <!-- 右侧：分析面板 -->
       <aside class="analysis-panel" id="analysisPanel">
         <div class="analysis-empty" id="analysisEmpty">
           <h2>音乐分析面板</h2>
@@ -162,7 +174,7 @@
             <h2 id="analysisTitle">分析结果</h2>
             <button id="closeAnalysisBtn" class="icon-btn">✕</button>
           </div>
-          <img id="analysisCover" class="analysis-cover hidden" alt="cover">
+          <div id="analysisCoverContainer" class="analysis-cover-container hidden"></div>
           <audio id="analysisAudio" controls class="analysis-audio hidden"></audio>
           <div id="analysisMeta" class="analysis-meta"></div>
           <div id="analysisSummary" class="analysis-summary"></div>
@@ -181,19 +193,8 @@
           </details>
         </div>
       </aside>
-
-      <!-- AI 创作结果面板 -->
-      <aside class="suno-results-panel hidden" id="sunoResultsPanel">
-        <div class="suno-results-header">
-          <h2>🎵 作品存放处</h2>
-          <button id="clearSunoResultsBtn" class="icon-btn" title="清空">✕</button>
-        </div>
-        <div class="suno-results-list" id="sunoResultsList">
-          <p class="hint">Suno 生成的音乐将显示在这里</p>
-        </div>
-      </aside>
     </div>
-
+ 
   </main>
 
   <!-- 哼唱录制浮窗 -->

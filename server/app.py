@@ -11,6 +11,8 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
+import requests
+
 from flask import Flask, jsonify, request, send_from_directory
 from flask_cors import CORS
 
@@ -26,6 +28,7 @@ DATA_DIR = BASE_DIR / "data"
 CACHE_DIR = DATA_DIR / "cache"
 AUDIO_DIR = DATA_DIR / "audio"
 WEB_DIR = BASE_DIR / "web"
+HISTORY_FILE = DATA_DIR / "suno_history.json"
 
 for folder in (CACHE_DIR, AUDIO_DIR):
     folder.mkdir(parents=True, exist_ok=True)
@@ -39,6 +42,39 @@ bilibili = BilibiliService()
 
 _suno_tasks: dict[str, dict] = {}
 _suno_tasks_lock = threading.Lock()
+
+
+# ── Suno 生成历史管理 ──
+
+def _load_history() -> list[dict]:
+    """加载 Suno 生成历史记录。"""
+    if not HISTORY_FILE.exists():
+        return []
+    try:
+        with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+
+def _save_history(history: list[dict]) -> None:
+    """保存 Suno 生成历史记录。"""
+    with open(HISTORY_FILE, "w", encoding="utf-8") as f:
+        json.dump(history, f, ensure_ascii=False, indent=2)
+
+
+def _add_to_history(record: dict) -> None:
+    """添加一条生成记录到历史（去重，最新的在前）。"""
+    history = _load_history()
+    # 去重：如果 custom_id 已存在，先移除旧的
+    custom_id = record.get("custom_id", "")
+    history = [h for h in history if h.get("custom_id") != custom_id]
+    # 添加时间戳
+    record["created_at"] = datetime.now().isoformat()
+    history.insert(0, record)
+    # 最多保存 200 条
+    history = history[:200]
+    _save_history(history)
 
 
 def _run_suno_gen_task(
@@ -82,7 +118,7 @@ def _run_suno_gen_task(
                     message=f"任务已提交（ID: {suno_task_id}），等待生成...",
                     suno_task_id=suno_task_id, progress=10)
 
-            for i in range(60):
+            for i in range(120):
                 data = suno.check_task(suno_task_id)
                 st = data.get("status", "")
                 if st == "completed":
@@ -92,12 +128,12 @@ def _run_suno_gen_task(
                     return
                 if st == "failed":
                     raise RuntimeError(f"Suno 任务失败: {data.get('error') or '未知错误'}")
-                pct = 10 + int((i + 1) / 60 * 85)
+                pct = 10 + int((i + 1) / 120 * 85)
                 _update(status="processing",
                         message=f"生成中... 已等待 {(i + 1) * 3} 秒",
                         progress=pct, checked_at=_now())
                 _time.sleep(3)
-            raise RuntimeError("Suno 任务轮询超时（3分钟）")
+            raise RuntimeError("Suno 任务轮询超时（6分钟）")
 
         # ── 两步生成（DAW驱动）──
         mode_name = "翻唱模式(Cover)" if use_cover else "延长模式(Extend)"
@@ -108,20 +144,20 @@ def _run_suno_gen_task(
         base_task_id = task_ids[0]
         _update(status="processing", message="基础任务已提交，等待生成...", progress=10)
 
-        for i in range(40):
+        for i in range(100):
             data = suno.check_task(base_task_id)
             st = data.get("status", "")
             if st == "completed":
                 break
             if st == "failed":
                 raise RuntimeError(f"基础任务失败: {data.get('error') or '未知错误'}")
-            pct = 10 + int((i + 1) / 40 * 35)
+            pct = 10 + int((i + 1) / 100 * 35)
             _update(status="processing",
                     message=f"基础任务生成中... 已等待 {(i + 1) * 3} 秒",
                     progress=pct, checked_at=_now())
             _time.sleep(3)
         else:
-            raise RuntimeError("基础任务生成超时")
+            raise RuntimeError("基础任务生成超时（5分钟）")
 
         base_result = data.get("result") or {}
         custom_id = base_result.get("custom_id") or (base_result.get("clip") or {}).get("id")
@@ -146,7 +182,7 @@ def _run_suno_gen_task(
         second_task_id = new_task_ids[0]
         _update(status="processing", message=f"{mode_name}任务已提交，等待生成...", progress=55)
 
-        for i in range(40):
+        for i in range(100):
             data = suno.check_task(second_task_id)
             st = data.get("status", "")
             if st == "completed":
@@ -158,12 +194,12 @@ def _run_suno_gen_task(
                 return
             if st == "failed":
                 raise RuntimeError(f"{mode_name}任务失败: {data.get('error') or '未知错误'}")
-            pct = 55 + int((i + 1) / 40 * 40)
+            pct = 55 + int((i + 1) / 100 * 40)
             _update(status="processing",
                     message=f"{mode_name}生成中... 已等待 {(i + 1) * 3} 秒",
                     progress=min(pct, 95), checked_at=_now())
             _time.sleep(3)
-        raise RuntimeError(f"{mode_name}任务生成超时")
+        raise RuntimeError(f"{mode_name}任务生成超时（5分钟）")
 
     except Exception as exc:
         _update(status="failed", error=str(exc),
@@ -310,8 +346,32 @@ def get_bilibili_audio(bvid: str):
 
 
 @app.route("/api/audio/<filename>")
+@app.route("/api/audio/<filename>")
 def serve_audio(filename: str):
-    return send_from_directory(AUDIO_DIR, filename)
+    """服务本地音频文件（Suno 生成的音乐、上传的音频等）。"""
+    from flask import abort
+
+    # 安全检查：只允许常见音频文件
+    if not (filename.endswith(".mp3") or filename.endswith(".wav") or filename.endswith(".m4a")):
+        abort(403, "Forbidden")
+
+    file_path = AUDIO_DIR / filename
+    if not file_path.exists():
+        abort(404, "File not found")
+
+    response = send_from_directory(str(AUDIO_DIR), filename, mimetype="audio/mpeg")
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Accept-Ranges"] = "bytes"
+    return response
+
+
+@app.route("/api/piano/<note>")
+def serve_piano_sample(note: str):
+    """提供钢琴采样（当前仅支持 C4 基准采样，前端通过 playbackRate 移调）。"""
+    sample_path = BASE_DIR / "web" / "piano_C4.wav"
+    if not sample_path.exists():
+        return jsonify({"error": "钢琴采样文件未找到，请先运行生成脚本"}), 404
+    return send_from_directory(str(sample_path.parent), sample_path.name, mimetype="audio/wav")
 
 
 @app.route("/api/suno/analyze", methods=["POST"])
@@ -651,6 +711,116 @@ def suno_extend():
         return jsonify(result)
     except Exception as exc:
         return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/suno/stream")
+def suno_stream():
+    """代理播放 Suno 生成的音乐（流式返回，用于 <audio> 元素播放，解决跨域加载问题）。
+
+    用法：GET /api/suno/stream?url=<mp3_url>
+    """
+    mp3_url = request.args.get("url", "").strip()
+    if not mp3_url:
+        return jsonify({"error": "缺少 url 参数"}), 400
+
+    try:
+        # 直接代理流式返回
+        resp = requests.get(mp3_url, timeout=120, stream=True)
+        resp.raise_for_status()
+
+        from flask import Response, stream_with_context
+
+        # 构建响应头，必须包含 CORS
+        headers = {
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "public, max-age=3600",
+            "Access-Control-Allow-Origin": "*",
+            "Content-Type": resp.headers.get("Content-Type", "audio/mpeg"),
+        }
+        content_length = resp.headers.get("Content-Length", "")
+        if content_length:
+            headers["Content-Length"] = content_length
+
+        return Response(
+            stream_with_context(resp.iter_content(chunk_size=8192)),
+            headers=headers,
+        )
+    except Exception as exc:
+        app.logger.error(f"suno_stream error: {exc}")
+        return jsonify({"error": f"播放代理失败: {exc}"}), 500
+
+
+@app.route("/api/suno/download")
+def suno_download():
+    """代理下载 Suno 生成的音乐（解决跨域 download 属性失效问题）。
+    
+    用法：GET /api/suno/download?url=<mp3_url>&title=<filename>
+    """
+    from urllib.parse import quote
+    mp3_url = request.args.get("url", "").strip()
+    title = request.args.get("title", "suno_generated").strip()
+    if not mp3_url:
+        return jsonify({"error": "缺少 url 参数"}), 400
+    
+    try:
+        # 流式下载远程音频，避免内存占用过大
+        resp = requests.get(mp3_url, timeout=120, stream=True)
+        resp.raise_for_status()
+        
+        safe_title = quote(title, safe="") or "suno_generated"
+        from flask import Response, stream_with_context
+        
+        def generate():
+            for chunk in resp.iter_content(chunk_size=8192):
+                if chunk:
+                    yield chunk
+        
+        return Response(
+            stream_with_context(generate()),
+            content_type=resp.headers.get("Content-Type", "audio/mpeg"),
+            headers={
+                "Content-Disposition": f'attachment; filename="{safe_title}.mp3"',
+                "Content-Length": resp.headers.get("Content-Length", ""),
+                "Cache-Control": "public, max-age=3600",
+                "Access-Control-Allow-Origin": "*",
+            },
+        )
+    except Exception as exc:
+        return jsonify({"error": f"下载失败: {exc}"}), 500
+
+
+
+@app.route("/api/suno/history", methods=["GET"])
+def get_suno_history():
+    """获取 Suno 生成历史列表。"""
+    history = _load_history()
+    return jsonify({"success": True, "history": history})
+
+
+@app.route("/api/suno/history", methods=["POST"])
+def add_suno_history():
+    """添加一条生成记录到历史。"""
+    record = request.get_json(force=True) or {}
+    if not record.get("custom_id"):
+        return jsonify({"error": "缺少 custom_id"}), 400
+    _add_to_history(record)
+    return jsonify({"success": True})
+
+
+@app.route("/api/suno/history/<custom_id>", methods=["DELETE"])
+def delete_suno_history(custom_id: str):
+    """删除一条生成记录。"""
+    history = _load_history()
+    history = [h for h in history if h.get("custom_id") != custom_id]
+    _save_history(history)
+    # 同时删除本地音频文件
+    audio_file = AUDIO_DIR / f"suno_{custom_id}.mp3"
+    if audio_file.exists():
+        try:
+            audio_file.unlink()
+        except Exception:
+            pass
+    return jsonify({"success": True})
 
 
 if __name__ == "__main__":
