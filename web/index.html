@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>灵感站 + DAW | 旋律创作工具</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+  <header class="header">
+    <div class="header-left">
+      <h1>灵感站</h1>
+      <span class="badge">DAW Mode</span>
+    </div>
+    <div class="header-center">
+      <!-- 全局伴奏播放器（紧凑） -->
+      <audio id="globalPlayer" class="header-audio" controls preload="auto"></audio>
+    </div>
+    <div class="header-right">
+      <button id="testSoundBtn" class="btn small" title="测试浏览器音频输出" onclick="try{window.DAW&&window.DAW.testSound&&window.DAW.testSound();}catch(e){alert('音频测试失败:'+e.message);}">🔊 测试声音</button>
+      <button id="openDawBtn" class="btn daw-open-btn" title="打开钢琴卷帘窗 DAW">🎹 打开 DAW</button>
+      <button id="toggleSidebarBtn" class="btn small" title="搜索/配置">⚙ 搜索面板</button>
+    </div>
+  </header>
+
+  <!-- 视频嵌入播放器区域（紧凑） -->
+  <div id="videoEmbedArea" class="video-embed-area hidden">
+    <div class="embed-header">
+      <span id="embedTitle">正在播放</span>
+      <button id="closeEmbedBtn" class="icon-btn">✕</button>
+    </div>
+    <iframe id="videoIframe" src="" allowfullscreen class="video-iframe"></iframe>
+  </div>
+
+  <!-- DAW 弹窗（全屏覆盖） -->
+  <div class="daw-modal hidden" id="dawModal">
+    <div class="daw-modal-overlay" id="dawOverlay"></div>
+    <div class="daw-modal-panel">
+      <div class="daw-modal-header">
+        <span class="daw-modal-title">🎹 钢琴卷帘窗 DAW</span>
+        <div class="daw-modal-header-right">
+          <button id="dawTestSoundBtn" class="daw-btn test" title="测试声音">🔊 测试</button>
+          <span id="dawNoteCount" class="note-count">0 音符</span>
+          <button id="dawModalRecordBtn" class="daw-btn rec" title="哼唱录音">🎤</button>
+          <button id="dawGenBtn" class="daw-btn gen" title="AI 生成音乐">✦</button>
+          <button id="closeDawBtn" class="icon-btn" title="关闭 DAW">✕</button>
+        </div>
+      </div>
+
+      <!-- DAW 工具栏（在弹窗内） -->
+      <div class="daw-toolbar" id="dawToolbar">
+        <div class="toolbar-group">
+          <button id="dawPlayBtn" class="daw-btn play" title="播放 / 停止">▶</button>
+          <button id="dawStopBtn" class="daw-btn" title="停止并回到开头">■</button>
+          <button id="dawClearBtn" class="daw-btn" title="清空所有音符">✕</button>
+        </div>
+        <div class="toolbar-group">
+          <span class="toolbar-label">BPM</span>
+          <input id="dawBpm" type="number" value="120" min="40" max="300" step="1" class="bpm-input">
+        </div>
+        <div class="toolbar-group">
+          <span class="toolbar-label">音色</span>
+          <select id="dawInstrument" class="instrument-select">
+            <option value="piano">原声钢琴</option>
+            <option value="synth" selected>合成器</option>
+            <option value="guitar">吉他</option>
+            <option value="organ">风琴</option>
+          </select>
+        </div>
+        <div class="toolbar-group">
+          <span class="toolbar-label">量化</span>
+          <select id="dawQuantize" class="quantize-select">
+            <option value="16">1/16</option>
+            <option value="8" selected>1/8</option>
+            <option value="4">1/4</option>
+          </select>
+        </div>
+        <div class="toolbar-group">
+          <span class="toolbar-label">和弦</span>
+          <button id="dawChordBtn" class="btn small" title="选择预设和弦进行写入">选择</button>
+          <select id="dawChordSelect" class="chord-select hidden">
+            <option value="">-- 预设和弦 --</option>
+            <option value="Am|F|C|G">Am - F - C - G (流行经典)</option>
+            <option value="Cm|Bb|Ab|G">Cm - Bb - Ab - G (小调)</option>
+            <option value="Dm|G|C|Am">Dm - G - C - Am (II-V-I)</option>
+            <option value="I|IV|V|I">I - IV - V - I (经典进行)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- DAW 钢琴卷帘窗（在弹窗内） -->
+      <div class="daw-container" id="dawContainer">
+        <canvas id="pianoRoll" class="piano-roll-canvas"></canvas>
+        <div id="dawLoading" class="daw-loading">正在初始化音频引擎...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主内容：侧栏 + 灵感站列表 + 分析面板 -->
+  <main class="main-layout" id="mainLayout">
+
+    <!-- 左侧搜索栏（可折叠） -->
+    <aside class="sidebar" id="sidebar">
+      <section class="panel">
+        <h2>搜索伴奏</h2>
+        <input id="searchInput" type="text" value="type beat 伴奏" placeholder="搜索关键词">
+        <button id="searchBtn" class="btn">搜索</button>
+      </section>
+      <section class="panel">
+        <h2>搜索页数</h2>
+        <select id="searchPages" class="instrument-select">
+          <option value="1">1 页（~50 条）</option>
+          <option value="2">2 页（~100 条）</option>
+          <option value="3" selected>3 页（~150 条）</option>
+          <option value="5">5 页（~250 条）</option>
+        </select>
+      </section>
+      <section class="panel">
+        <h2>探索伴奏库</h2>
+        <button id="exploreBtn" class="btn secondary">探索默认关键词</button>
+        <p class="hint">自动获取 20+ 种风格关键词，每词 3 页</p>
+      </section>
+      <section class="panel">
+        <h2>探索页数</h2>
+        <select id="explorePages" class="instrument-select">
+          <option value="1">1 页（快速）</option>
+          <option value="3" selected>3 页（推荐）</option>
+          <option value="5">5 页（较多）</option>
+          <option value="10">10 页（全量）</option>
+        </select>
+      </section>
+      <section class="panel">
+        <h2>Suno 配置</h2>
+        <label for="apiKey">API Key</label>
+        <input id="apiKey" type="password" placeholder="输入 Suno API Key">
+        <button id="saveKeyBtn" class="btn small">保存</button>
+        <p class="hint">配置后可使用 AI 分析、音乐生成等功能</p>
+      </section>
+    </aside>
+
+    <!-- 中部：伴奏列表（灵感站） -->
+    <section class="content">
+      <div id="statusBar" class="status-bar">准备就绪 — 搜索或探索伴奏库</div>
+      <div id="trackList" class="track-list"></div>
+      <div id="loadMoreWrap" class="load-more-wrap hidden">
+        <button id="loadMoreBtn" class="btn secondary">加载更多</button>
+        <span id="pageInfo" class="page-info"></span>
+      </div>
+    </section>
+
+    <!-- 右侧：分析面板 + AI 创作面板 -->
+    <div class="right-column">
+      <aside class="analysis-panel" id="analysisPanel">
+        <div class="analysis-empty" id="analysisEmpty">
+          <h2>音乐分析面板</h2>
+          <p>点击左侧任意伴奏卡片，即可查看和弦走向、BPM、配器等分析结果。</p>
+          <p class="hint">支持 librosa 真实音频和弦分析</p>
+        </div>
+        <div class="analysis-content hidden" id="analysisContent">
+          <div class="analysis-header">
+            <h2 id="analysisTitle">分析结果</h2>
+            <button id="closeAnalysisBtn" class="icon-btn">✕</button>
+          </div>
+          <img id="analysisCover" class="analysis-cover hidden" alt="cover">
+          <audio id="analysisAudio" controls class="analysis-audio hidden"></audio>
+          <div id="analysisMeta" class="analysis-meta"></div>
+          <div id="analysisSummary" class="analysis-summary"></div>
+
+          <div class="analysis-chords" id="analysisChords"></div>
+          <div class="analysis-tags" id="analysisTags"></div>
+
+          <div class="analysis-actions hidden" id="analysisActions">
+            <button id="loadToDawBtn" class="btn" title="将伴奏和弦加载到 DAW 钢琴卷帘窗">加载和弦到 DAW</button>
+            <button id="analyzeChordsBtn" class="btn secondary" title="用 librosa 真实分析音频和弦">🎵 真实分析和弦</button>
+          </div>
+
+          <details class="raw-block">
+            <summary>查看原始数据</summary>
+            <pre id="analysisRaw"></pre>
+          </details>
+        </div>
+      </aside>
+
+      <!-- AI 创作结果面板 -->
+      <aside class="suno-results-panel hidden" id="sunoResultsPanel">
+        <div class="suno-results-header">
+          <h2>🎵 作品存放处</h2>
+          <button id="clearSunoResultsBtn" class="icon-btn" title="清空">✕</button>
+        </div>
+        <div class="suno-results-list" id="sunoResultsList">
+          <p class="hint">Suno 生成的音乐将显示在这里</p>
+        </div>
+      </aside>
+    </div>
+
+  </main>
+
+  <!-- 哼唱录制浮窗 -->
+  <div class="record-modal hidden" id="recordModal">
+    <div class="record-overlay"></div>
+    <div class="record-panel">
+      <h3>哼唱录制</h3>
+      <p class="hint">戴上耳机，跟着旋律哼唱。系统自动识别音高写入 DAW</p>
+      <canvas id="recordWave" width="360" height="80" class="record-canvas"></canvas>
+      <div class="record-controls">
+        <button id="recordStartBtn" class="btn">🎤 开始录制</button>
+        <button id="recordStopBtn" class="btn secondary hidden">⏹ 停止并分析</button>
+      </div>
+      <p id="recordStatus" class="record-status">点击开始录制</p>
+      <button id="recordCloseBtn" class="icon-btn">✕</button>
+    </div>
+  </div>
+
+  <!-- Suno 音乐生成浮窗 -->
+  <div class="suno-modal hidden" id="sunoModal">
+    <div class="suno-overlay"></div>
+    <div class="suno-panel">
+      <h3>🎵 AI 音乐生成</h3>
+      <p class="hint">输入描述，AI 自动生成完整音乐。关闭弹窗后作品保存在右侧「作品存放处」</p>
+      <label for="sunoPrompt">音乐描述</label>
+      <textarea id="sunoPrompt" rows="3" placeholder="例：一首轻松的 Lo-fi Hip Hop，钢琴+节拍，适合学习"></textarea>
+      <div id="sunoDawHint" class="suno-daw-hint hidden">
+        <button id="sunoUseDawBtn" class="btn small">🎹 使用 DAW 音符作为提示</button>
+        <span id="sunoDawNoteCount" class="hint"></span>
+      </div>
+      <label for="sunoStyle">风格标签（可选）</label>
+      <input id="sunoStyle" type="text" placeholder="例：lo-fi, chill, piano, hip hop">
+      <label>
+        <input type="checkbox" id="sunoInstrumental"> 纯音乐（无人声）
+      </label>
+      <button id="sunoGenerateBtn" class="btn">🎵 生成音乐</button>
+      <div id="sunoProgress" class="suno-progress hidden">
+        <div class="progress-bar"><div class="progress-fill" id="sunoProgressFill"></div></div>
+        <p id="sunoStatus" class="record-status">生成中...</p>
+      </div>
+      <div id="sunoResult" class="suno-result hidden">
+        <audio id="sunoAudio" controls class="analysis-audio"></audio>
+        <a id="sunoDownload" class="btn small" download>下载音频</a>
+      </div>
+      <button id="sunoCloseBtn" class="icon-btn">✕</button>
+    </div>
+  </div>
+
+  <script src="/daw.js"></script>
+  <script src="/record.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

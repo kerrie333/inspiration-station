@@ -1,0 +1,42 @@
+{
+  "updated_at": "2026-06-11T00:00:00",
+  "count": 3,
+  "items": [
+    {
+      "bvid": "BV1GJ411x7h7",
+      "title": "【FREE】Chill R&B Type Beat - Midnight Love",
+      "author": "BeatMaker Demo",
+      "description": "R&B chill type beat，适合情歌创作",
+      "cover": "https://i0.hdslb.com/bfs/archive/default.jpg",
+      "duration": "03:12",
+      "duration_seconds": 192,
+      "play": 128000,
+      "keyword": "type beat 伴奏",
+      "source_url": "https://www.bilibili.com/video/BV1GJ411x7h7"
+    },
+    {
+      "bvid": "BV1xx411c7mD",
+      "title": "【FREE】Sad Piano Type Beat - Rainy Day",
+      "author": "LoFi Studio",
+      "description": "Piano + 808，情绪向伴奏",
+      "cover": "https://i0.hdslb.com/bfs/archive/default.jpg",
+      "duration": "02:48",
+      "duration_seconds": 168,
+      "play": 86000,
+      "keyword": "free beat 伴奏",
+      "source_url": "https://www.bilibili.com/video/BV1xx411c7mD"
+    },
+    {
+      "bvid": "BV1Ab411T7YZ",
+      "title": "【FREE】K-pop Type Beat - Supernova Style",
+      "author": "KBeat Lab",
+      "description": "高能量 K-pop 伴奏，E minor",
+      "cover": "https://i0.hdslb.com/bfs/archive/default.jpg",
+      "duration": "03:05",
+      "duration_seconds": 185,
+      "play": 210000,
+      "keyword": "K-pop beat 伴奏",
+      "source_url": "https://www.bilibili.com/video/BV1Ab411T7YZ"
+    }
+  ]
+}
