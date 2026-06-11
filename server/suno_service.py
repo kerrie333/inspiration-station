@@ -15,14 +15,15 @@ import requests
 SUNO_BASE_URL = os.getenv("SUNO_BASE_URL", "https://open.suno.cn")
 
 # 模型版本映射（前端显示名 → API mv 参数）
+# open.suno.cn 2024+ 使用 "v4.5" / "v4" / "v3.5" 格式
 MV_MAP = {
-    "V5.5": "chirp-fenix",
-    "V5":   "chirp-crow",
-    "V4":   "chirp-v4",
-    "V3.5": "chirp-v3-5",
-    "V3":   "chirp-v3-0",
+    "V5.5": "v4.5",
+    "V5":   "v4.5",
+    "V4":   "v4",
+    "V3.5": "v3.5",
+    "V3":   "v3",
 }
-DEFAULT_MV = "chirp-v4"
+DEFAULT_MV = "v4"
 
 # ── 工具函数 ──────────────────────────────────────────────────────────────────
 
@@ -331,6 +332,7 @@ class SunoService:
             "custom_id":     custom_id,
             "title":         clip.get("title") or result.get("title") or "",
             "mp3_url":       mp3_url,
+            "audio_url":     mp3_url,       # 别名，与 mp3_url 相同
             "cover_url":     cover_url,
             "duration_secs": clip.get("duration") or result.get("duration") or 0,
             "genre":         parsed["genre"],

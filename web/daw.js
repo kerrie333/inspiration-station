@@ -165,16 +165,19 @@
     var vol = _instrumentParams.masterVol;
     var dur = Math.max(0.05, durationSec);
 
-    // 完全对齐诊断页 test5 的包络：线性 attack → 线性 release
+    // 包络：5ms attack → 指数释放（更像真实乐器）
     var osc = ctx.createOscillator();
     osc.type = _instrumentParams.oscType;
     osc.frequency.setValueAtTime(freq, t);
 
     var gain = ctx.createGain();
     gain.gain.setValueAtTime(0, t);
-    gain.gain.linearRampToValueAtTime(vol, t + 0.005);          // 5ms attack
-    gain.gain.linearRampToValueAtTime(0.0001, t + dur);         // linear release
-    gain.gain.setValueAtTime(0, t + dur + 0.005);
+    gain.gain.linearRampToValueAtTime(vol, t + 0.005);   // 5ms attack
+    // 指数释放，最低 0.01（约 -40dB，仍可闻）
+    gain.gain.exponentialRampToValueAtTime(0.01, t + dur);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
 
     osc.connect(gain);
     gain.connect(ctx.destination);  // 直接连 destination，与诊断页一致
@@ -722,16 +725,48 @@
   DAW.testSound = function () {
     var ctx = getAudioCtx();
     if (!ctx) { alert("浏览器不支持 Web Audio API"); return; }
-    console.log("[audio] testSound: AudioContext state=" + ctx.state);
+    console.log("[audio] testSound: ctx.state=" + ctx.state + " sampleRate=" + ctx.sampleRate);
 
-    ensureAudioRunning(function (err) {
-      if (err) { alert("音频初始化失败: " + err.message); return; }
-      console.log("[audio] testSound: playing C-E-G-C arpeggio");
-      playNoteRaw(60, 0.6);
-      setTimeout(function () { playNoteRaw(64, 0.6); }, 250);
-      setTimeout(function () { playNoteRaw(67, 0.6); }, 500);
-      setTimeout(function () { playNoteRaw(72, 0.8); }, 750);
-    });
+    // 直接创建振荡器播放（绕过 playNoteRaw）
+    function playTone(freq, delaySec) {
+      var t = ctx.currentTime + (delaySec || 0);
+      try {
+        var osc = ctx.createOscillator();
+        var gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0, t);
+        gain.gain.linearRampToValueAtTime(0.35, t + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.65);
+        console.log("[audio] testTone: " + freq.toFixed(1) + "Hz at t=" + t.toFixed(3));
+      } catch (e) {
+        console.error("[audio] testTone failed:", e);
+      }
+    }
+
+    function doPlay() {
+      console.log("[audio] testSound: playing C-E-G-C via direct osc");
+      playTone(261.63, 0);    // C4
+      playTone(329.63, 0.25); // E4
+      playTone(392.00, 0.5);  // G4
+      playTone(523.25, 0.75); // C5
+    }
+
+    if (ctx.state === "running") {
+      doPlay();
+    } else {
+      console.log("[audio] testSound: resuming ctx...");
+      ctx.resume().then(function () {
+        console.log("[audio] testSound: resumed, state=" + ctx.state);
+        doPlay();
+      }).catch(function (e) {
+        alert("音频恢复失败: " + e.message + "\n\n请先点击 DAW 区域任意位置后再试");
+      });
+    }
   };
 
   function previewNote(pitch) {
