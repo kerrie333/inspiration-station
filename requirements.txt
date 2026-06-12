@@ -1,6 +1,7 @@
 flask>=3.0.0
 flask-cors>=4.0.0
 requests>=2.31.0
+gunicorn>=22.0.0
 librosa>=0.10.0
 soundfile>=0.12.0
 numpy>=1.24.0
