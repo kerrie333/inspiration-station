@@ -30,3 +30,9 @@ data/suno_history.json
 # 临时文件
 *.tmp
 *.temp
+
+# wrangler files
+.wrangler
+.dev.vars*
+!.dev.vars.example
+!.env.example
