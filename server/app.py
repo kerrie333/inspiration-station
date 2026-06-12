@@ -228,8 +228,19 @@ def _public_audio_base(request_obj) -> str:
 
 
 @app.route("/")
-def index() -> str:
-    return send_from_directory(WEB_DIR, "index.html")
+def index():
+    """返回主页。优先从 WEB_DIR 读取，失败则返回 JSON 状态。"""
+    index_file = WEB_DIR / "index.html"
+    if index_file.exists():
+        return send_from_directory(str(WEB_DIR), "index.html")
+    # 备用方案：列出文件以帮助诊断
+    static_files = list(WEB_DIR.glob("*.*")) if WEB_DIR.exists() else []
+    return jsonify({
+        "error": "index.html 未找到",
+        "web_dir": str(WEB_DIR),
+        "web_dir_exists": WEB_DIR.exists(),
+        "files": [f.name for f in static_files],
+    }), 404
 
 
 @app.route("/api/health")

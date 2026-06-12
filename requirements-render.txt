@@ -1,0 +1,11 @@
+flask>=3.0.0
+flask-cors>=4.0.0
+requests>=2.31.0
+# librosa 需要系统依赖（ffmpeg），在免费套餐可能安装失败
+# 如果需要音频分析功能，请取消下面的注释，并升级到付费套餐
+# librosa>=0.10.0
+soundfile>=0.12.0
+numpy>=1.24.0
+httpx>=0.24.0
+bilibili-api-python>=17.0.0
+gunicorn>=21.0.0
